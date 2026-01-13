@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    
+    strategy:
+      matrix:
+        java-version: [17]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up JDK ${{ matrix.java-version }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ matrix.java-version }}
+        distribution: 'temurin'
+        cache: maven
+    
+    - name: Validate Maven POM
+      run: mvn validate
+    
+    - name: Compile sources
+      run: mvn clean compile
+    
+    - name: Run tests
+      run: mvn test
+    
+    - name: Verify test results
+      run: |
+        if [ ! -f target/surefire-reports/TEST-*.xml ]; then
+          echo "No test reports found!"
+          exit 1
+        fi
+    
+    - name: Check test coverage
+      if: success()
+      run: |
+        TEST_COUNT=$(find target/surefire-reports -name "*.txt" -exec grep -h "Tests run:" {} \; | head -1 | awk '{print $3}')
+        if [ -z "$TEST_COUNT" ] || [ "$TEST_COUNT" -lt 15 ]; then
+          echo "Warning: Less than 15 tests found. Current count: $TEST_COUNT"
+        else
+          echo "✓ Test count check passed: $TEST_COUNT tests"
+        fi
+    
+    - name: Archive test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results
+        path: target/surefire-reports/
+        retention-days: 7
